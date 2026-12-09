@@ -42,6 +42,20 @@ async function newComment(card) { await act(async () => { fireEvent.contextMenu(
 afterEach(async () => { if (mounted) { await act(async () => mounted.unmount()); mounted = null; } document.body.innerHTML = ""; });
 after(() => dom.window.close());
 
+test("keyboard collapse and expand keep focus on the replacement control and preserve the draft", async () => {
+  const adapter = setup().forUser("alice"), card = await mount(adapter);
+  await newComment(card); await enter("작성 중인 댓글");
+  const collapse = button("도구 접기");
+  collapse.focus();
+  await click(collapse);
+  assert.ok(ui().activeElement === button("피드백 도구 펼치기. 드래그하여 이동"), "the collapsed control retains keyboard focus");
+  assert.equal(ui().querySelector("textarea").value, "작성 중인 댓글");
+  await click(ui().activeElement);
+  assert.ok(ui().activeElement === ui().querySelector(".sf-mode"), "the mode control receives keyboard focus after expansion");
+  assert.equal(ui().querySelector("textarea").value, "작성 중인 댓글");
+  assert.equal((await adapter.listThreads(screen)).length, 0);
+});
+
 test("new drafts expose resolve/delete, retain plain text, and outside clicks discard only unsaved pins", async () => {
   const store = setup(), adapter = store.forUser("alice"), card = await mount(adapter);
   assert.equal(ui().querySelector('[aria-label="댓글 목록"]'), null);

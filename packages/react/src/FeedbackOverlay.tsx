@@ -133,6 +133,9 @@ function FeedbackSession({ adapter, screen, accentColor = "#d92d35", initialEnab
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [layoutRevision, setLayoutRevision] = useState(0);
   const toolbarRef = useRef<HTMLDivElement>(null);
+  const collapsedRef = useRef<HTMLButtonElement>(null);
+  const modeRef = useRef<HTMLButtonElement>(null);
+  const restoreToolbarFocus = useRef(false);
   const cardRef = useRef<HTMLElement>(null);
   const cardDrag = useRef<{ pointer: number; origin: Point; client: Point } | null>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -145,6 +148,11 @@ function FeedbackSession({ adapter, screen, accentColor = "#d92d35", initialEnab
   const selected = threads.find((thread) => thread.id === selectedId) ?? null;
 
   useEffect(() => { sessionUi.set(adapter, { enabled, collapsed, position }); }, [adapter, enabled, collapsed, position]);
+  useEffect(() => {
+    if (!restoreToolbarFocus.current) return;
+    restoreToolbarFocus.current = false;
+    (collapsed ? collapsedRef.current : modeRef.current)?.focus({ preventScroll: true });
+  }, [collapsed]);
 
   const uploadRequest = useRef<object | null>(null);
   const clearDraft = useCallback(() => {
@@ -303,7 +311,7 @@ function FeedbackSession({ adapter, screen, accentColor = "#d92d35", initialEnab
     return new Map(threads.map((thread, index) => [thread.id, measured[index] ?? null]));
   }, [threads, layoutRevision, enabled, access?.allowed]);
 
-  useEffect(() => { if ((pending || selectedId) && enabled) textRef.current?.focus(); }, [pending, selectedId, enabled]);
+  useEffect(() => { if ((pending || selectedId) && enabled) textRef.current?.focus({ preventScroll: true }); }, [pending, selectedId, enabled]);
 
   const action = async (perform: () => Promise<FeedbackThread | void>, after?: () => void) => {
     if (operationLock.current || !access?.allowed) return;
@@ -370,7 +378,7 @@ function FeedbackSession({ adapter, screen, accentColor = "#d92d35", initialEnab
     mentionLabels.current.set(user.id, user.name);
     setBody((previous) => /@[^\s@]*$/u.test(previous) ? previous.replace(/@[^\s@]*$/u, `@${user.name} `) : `${previous}${previous.endsWith(" ") || !previous ? "" : " "}@${user.name} `);
     setMentions((previous) => [...new Set([...previous, user.id])]);
-    setMemberQuery(null); textRef.current?.focus();
+    setMemberQuery(null); textRef.current?.focus({ preventScroll: true });
   };
 
   const changeBody = (value: string) => {
@@ -445,37 +453,37 @@ function FeedbackSession({ adapter, screen, accentColor = "#d92d35", initialEnab
         if (!point || point.x < 0 || point.y < 0 || point.x > viewport.width || point.y > viewport.height) return null;
         return <button key={thread.id} type="button" className="sf-pin" style={{ left: point.x, top: point.y }} data-resolved={thread.resolved} data-selected={selectedId === thread.id} aria-label={`댓글 ${index + 1}: ${thread.comments[0]?.body || "이미지"}`} onClick={() => openThread(thread.id)}>{thread.resolved ? <Icon name="check" /> : index + 1}</button>;
       })}
-      {enabled && pending && <span className="sf-pin" style={{ left: pending.point.x, top: pending.point.y }} aria-hidden="true"><Icon name="plus" /></span>}
-      {collapsed ? <button type="button" className="sf-collapsed" data-enabled={enabled} style={floatingStyle} aria-label="피드백 도구 펼치기. 드래그하여 이동" onPointerDown={(event) => beginDrag(event, true)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={() => { drag.current = null; }} onClick={(event) => { if (event.detail === 0) setCollapsed(false); }}><Icon name="comment" />{unread > 0 && <span className="sf-badge">{unread > 99 ? "99+" : unread}</span>}</button> : <div className="sf-toolbar" style={floatingStyle} ref={toolbarRef} role="toolbar" aria-label="화면 피드백">
+      {enabled && pending && <span key={`draft-pin:${pending.point.x}:${pending.point.y}`} className="sf-pin" style={{ left: pending.point.x, top: pending.point.y }} aria-hidden="true"><Icon name="plus" /></span>}
+      {collapsed ? <button ref={collapsedRef} type="button" className="sf-collapsed" data-enabled={enabled} style={floatingStyle} aria-label="피드백 도구 펼치기. 드래그하여 이동" onPointerDown={(event) => beginDrag(event, true)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={() => { drag.current = null; }} onClick={(event) => { if (event.detail === 0) { restoreToolbarFocus.current = true; setCollapsed(false); } }}><Icon name="comment" />{unread > 0 && <span className="sf-badge">{unread > 99 ? "99+" : unread}</span>}</button> : <div className="sf-toolbar" style={floatingStyle} ref={toolbarRef} role="toolbar" aria-label="화면 피드백">
         <button type="button" className="sf-grip" aria-label="피드백 도구 이동. 방향키로도 이동" onPointerDown={(event) => beginDrag(event, false)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={() => { drag.current = null; }} onKeyDown={(event) => {
           const delta = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] }[event.key];
           if (!delta) return;
           event.preventDefault(); setPosition((previous) => clampPosition({ x: previous.x + delta[0]!, y: previous.y + delta[1]! }, viewport, { width: toolbarRef.current?.offsetWidth ?? 270, height: 48 }));
         }}><Icon name="grip" /></button>
-        <button type="button" className="sf-mode" aria-pressed={enabled} title="ON에서 우클릭하여 위치 댓글 작성" onClick={toggleMode}><span className="sf-switch" />피드백 {enabled ? "ON" : "OFF"}</button>
+        <button ref={modeRef} type="button" className="sf-mode" aria-pressed={enabled} title="ON에서 우클릭하여 위치 댓글 작성" onClick={toggleMode}><span className="sf-switch" />피드백 {enabled ? "ON" : "OFF"}</button>
         <span className="sf-divider" />
         <button type="button" className="sf-icon" aria-label={`알림${unread ? ` ${unread}개 읽지 않음` : ""}`} aria-pressed={panel === "notifications"} onClick={() => { setPanel(panel === "notifications" ? null : "notifications"); closeThread(); }}><Icon name="bell" />{unread > 0 && <span className="sf-badge">{unread > 99 ? "99+" : unread}</span>}</button>
-        <button type="button" className="sf-icon" aria-label="도구 접기" onClick={() => setCollapsed(true)}><Icon name="collapse" /></button>
+        <button type="button" className="sf-icon" aria-label="도구 접기" onClick={(event) => { restoreToolbarFocus.current = event.detail === 0; setCollapsed(true); }}><Icon name="collapse" /></button>
       </div>}
       {panel && <section className="sf-panel" style={{ left: panelPoint.x, top: panelPoint.y }} aria-label="피드백 알림">
         <div className="sf-panel-head"><h2 className="sf-panel-title">알림</h2><button type="button" className="sf-icon" aria-label="알림함 닫기" onClick={() => setPanel(null)}><Icon name="close" /></button></div>
         <div className="sf-list">{notifications.length ? notifications.map((notification) => <button type="button" className="sf-list-item" key={notification.id} data-unread={!notification.read} onClick={() => openNotification(notification)}><Avatar user={notification.actor} /><div className="sf-list-copy"><strong>{notification.actor.name}{notification.kind === "mention" ? "님이 나를 멘션했습니다" : notification.kind === "reply" ? "님의 답글" : "님의 댓글"}</strong><p>{notification.body || "이미지 첨부"}</p><small>{timeLabel(notification.createdAt)}</small></div></button>) : <div className="sf-empty">새로운 알림이 없습니다.</div>}</div>
       </section>}
-      {enabled && (pending || selected) && <section ref={cardRef} className="sf-panel" style={{ left: panelPoint.x, top: panelPoint.y }} role="dialog" aria-label={pending ? "새 위치 댓글" : "댓글 대화"}>
+      {enabled && (pending || selected) && <section key={pending ? `draft:${pending.point.x}:${pending.point.y}` : selected!.id} ref={cardRef} className="sf-panel" style={{ left: panelPoint.x, top: panelPoint.y }} role="dialog" aria-label={pending ? "새 위치 댓글" : "댓글 대화"}>
         <div className="sf-panel-head">
           <button type="button" className="sf-grip sf-panel-grip" aria-label="댓글창 이동. 방향키로도 이동" onPointerDown={beginCardDrag} onPointerMove={moveCardDrag} onPointerUp={() => { cardDrag.current = null; }} onPointerCancel={() => { cardDrag.current = null; }} onKeyDown={event => {
             const delta = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] }[event.key];
             if (!delta) return;
             event.preventDefault(); setCardPosition(clampPosition({ x: panelPoint.x + delta[0]!, y: panelPoint.y + delta[1]! }, viewport, { width: cardRef.current?.offsetWidth || 320, height: cardRef.current?.offsetHeight || 380 }));
           }}><Icon name="grip" /></button>
-          <h2 className="sf-panel-title">{pending ? "새 댓글" : selected?.resolved ? "해결된 댓글" : "댓글"}</h2>
+          <h2 className="sf-panel-title" aria-live="polite" aria-atomic="true">{pending ? "새 댓글" : selected?.resolved ? "해결된 댓글" : "댓글"}</h2>
           <button type="button" className="sf-icon" disabled={busy} aria-label={pending ? draftResolved ? "해결됨 등록 취소" : "해결됨으로 등록" : selected?.resolved ? "다시 열기" : "해결하기"} aria-pressed={pending ? draftResolved : selected?.resolved} onClick={() => { if (pending) setDraftResolved(value => !value); else if (selected) void action(() => adapter.setResolved(selected.id, !selected.resolved, selected.version)); }}><Icon name={selected?.resolved ? "reopen" : "check"} /></button>
           {(pending || canDelete) && <button type="button" className="sf-icon" disabled={busy} aria-label={pending ? "작성 중인 댓글 삭제" : "질문 삭제"} onClick={() => { if (pending) closeThread(); else setConfirmDelete(true); }}><Icon name="trash" /></button>}
           <button type="button" className="sf-icon" aria-label="댓글창 닫기" onClick={closeThread}><Icon name="close" /></button>
         </div>
         {menu && selected && <div className="sf-menu"><button type="button" disabled={busy} onClick={() => { setMenu(false); void action(() => adapter.setResolved(selected.id, !selected.resolved, selected.version)); }}>{selected.resolved ? "다시 열기" : "해결하기"}</button>{canDelete && <button type="button" className="sf-danger" onClick={() => { setMenu(false); setConfirmDelete(true); }}>댓글 삭제</button>}</div>}
         {selected && !activePoint && <div className="sf-loading">위치 미확인 · 원래 화면 요소를 찾을 수 없습니다.</div>}
-        <div className="sf-body">{selected?.comments.map((comment, index) => <CommentCard key={comment.id} comment={comment} currentUserId={access.userId} canDeleteAny={access.canDeleteAny} disabled={busy} onViewPhoto={setViewingPhoto} onLike={() => void action(() => adapter.toggleLike(selected.id, comment.id))} onEdit={() => { clearDraft(); setEditing(comment); setBody(comment.body); setAttachments(comment.attachments); setMentions(comment.mentions); textRef.current?.focus(); }} onDelete={() => { if (index === 0) setConfirmDelete(true); else setDeletingReply(comment); }} />)}</div>
+        <div className="sf-body">{selected?.comments.map((comment, index) => <CommentCard key={comment.id} comment={comment} currentUserId={access.userId} canDeleteAny={access.canDeleteAny} disabled={busy} onViewPhoto={setViewingPhoto} onLike={() => void action(() => adapter.toggleLike(selected.id, comment.id))} onEdit={() => { clearDraft(); setEditing(comment); setBody(comment.body); setAttachments(comment.attachments); setMentions(comment.mentions); textRef.current?.focus({ preventScroll: true }); }} onDelete={() => { if (index === 0) setConfirmDelete(true); else setDeletingReply(comment); }} />)}</div>
         {(confirmDelete || deletingReply) && selected ? <div className="sf-confirm" role="alertdialog" aria-label={deletingReply ? "답글 삭제 확인" : "댓글 삭제 확인"}><p>{deletingReply ? "이 답글을 삭제할까요?" : "이 댓글과 모든 답글을 삭제할까요?"}<br />삭제한 내용은 복구할 수 없습니다.</p><div className="sf-confirm-actions"><button type="button" onClick={() => { setConfirmDelete(false); setDeletingReply(null); }} disabled={busy}>취소</button><button type="button" className="sf-danger" disabled={busy} onClick={() => {
           if (deletingReply) void action(() => adapter.deleteComment(selected.id, deletingReply.id), () => { if (editing?.id === deletingReply.id) clearDraft(); setDeletingReply(null); });
           else void action(() => adapter.deleteThread(selected.id), () => { setSnapshot((previous) => ({ ...previous, threads: previous.threads.filter((thread) => thread.id !== selected.id) })); closeThread(); clearDraft(); });
